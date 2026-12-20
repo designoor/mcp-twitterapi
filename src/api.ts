@@ -1,7 +1,26 @@
 import { parseTimeToUnix } from "./time.js";
 
-const ENDPOINT = "https://api.twitterapi.io/twitter/tweet/advanced_search";
-const TWEETS_ENDPOINT = "https://api.twitterapi.io/twitter/tweets";
+type Credentials = string | { provider: "blipbird"; key: string };
+
+export function readCredentials(env: NodeJS.ProcessEnv): Credentials {
+  const provider = env.X_READ_PROVIDER ?? "twitterapi";
+  if (provider === "blipbird") {
+    const key = env.BLIPBIRD_API_KEY?.trim();
+    if (!key) throw new Error("Missing BLIPBIRD_API_KEY in the MCP server environment.");
+    return { provider, key };
+  }
+  if (provider !== "twitterapi") throw new Error("X_READ_PROVIDER must be twitterapi or blipbird.");
+  const key = env.TWITTERAPI_IO_API_KEY?.trim();
+  if (!key) throw new Error("Missing TWITTERAPI_IO_API_KEY in the MCP server environment.");
+  return key;
+}
+
+function connection(credentials: Credentials) {
+  return typeof credentials === "string"
+    ? { origin: "https://api.twitterapi.io", apiKey: credentials, name: "twitterapi.io" }
+    : { origin: "https://api.blipbird.com", apiKey: credentials.key, name: "Blipbird" };
+}
+
 const MAX_PAGES = 110;
 const BYTE_BUDGET = 450_000;
 
@@ -294,8 +313,9 @@ export function buildResponse(args: {
 
 export async function fetchTweets(
   input: FetchTweetsInput,
-  apiKey: string,
+  credentials: Credentials,
 ): Promise<FetchTweetsResult> {
+  const { origin, apiKey, name } = connection(credentials);
   const nowSec = Math.floor(Date.now() / 1000);
   const sinceUnix = input.since ? parseTimeToUnix(input.since, nowSec) : null;
   const untilUnix = input.until ? parseTimeToUnix(input.until, nowSec) : nowSec;
@@ -325,19 +345,20 @@ export async function fetchTweets(
       break;
     }
 
-    const url = new URL(ENDPOINT);
+    const url = new URL("/twitter/tweet/advanced_search", origin);
     url.searchParams.set("query", buildQuery(input, sinceUnix, currentUntil));
     url.searchParams.set("queryType", input.queryType);
 
     const response = await fetch(url, {
       method: "GET",
+      redirect: "error",
       headers: { "X-API-Key": apiKey, Accept: "application/json" },
     });
 
     if (!response.ok) {
       const body = await response.text().catch(() => "");
       throw new Error(
-        `twitterapi.io returned ${response.status} ${response.statusText}${body ? `: ${body.slice(0, 500)}` : ""}`,
+        `${name} returned ${response.status} ${response.statusText}${body ? `: ${body.slice(0, 500)}` : ""}`,
       );
     }
 
@@ -425,20 +446,22 @@ export async function fetchTweets(
 
 export async function fetchTweetsByIds(
   ids: string[],
-  apiKey: string,
+  credentials: Credentials,
 ): Promise<TrimmedTweet[]> {
-  const url = new URL(TWEETS_ENDPOINT);
+  const { origin, apiKey, name } = connection(credentials);
+  const url = new URL("/twitter/tweets", origin);
   url.searchParams.set("tweet_ids", ids.join(","));
 
   const response = await fetch(url, {
     method: "GET",
+    redirect: "error",
     headers: { "X-API-Key": apiKey, Accept: "application/json" },
   });
 
   if (!response.ok) {
     const body = await response.text().catch(() => "");
     throw new Error(
-      `twitterapi.io returned ${response.status} ${response.statusText}${body ? `: ${body.slice(0, 500)}` : ""}`,
+      `${name} returned ${response.status} ${response.statusText}${body ? `: ${body.slice(0, 500)}` : ""}`,
     );
   }
 

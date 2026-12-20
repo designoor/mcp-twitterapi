@@ -2,15 +2,13 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { fetchTweets, fetchTweetsByIds } from "./api.js";
-
-const API_KEY_ENV = "TWITTERAPI_IO_API_KEY";
+import { fetchTweets, fetchTweetsByIds, readCredentials } from "./api.js";
 
 const server = new McpServer(
   { name: "mcp-twitterapi", version: "0.1.0" },
   {
     instructions:
-      "Use fetch_tweets to retrieve tweets from a specific X (Twitter) user via twitterapi.io. " +
+      "Use fetch_tweets to retrieve tweets from a specific X (Twitter) user. " +
       "When the user asks about a person's recent tweets, prefer a small max_results (20-50) and " +
       "a relative `since` like '24h' or '7d'. Set include_retweets=false and include_quotes=false " +
       "when the user wants only the author's original posts. " +
@@ -23,7 +21,7 @@ server.registerTool(
   {
     title: "Fetch Tweets",
     description:
-      "Fetch tweets from a specific X (Twitter) user via twitterapi.io advanced search. " +
+      "Fetch tweets from a specific X (Twitter) user via advanced search. " +
       "Combines `from:{username}` with optional time bounds, filters, and additional query terms. " +
       "Returns up to `limit` tweets in reverse-chronological order, trimmed to high-signal fields " +
       "(text, counts, author, quoted/retweeted content). " +
@@ -105,20 +103,8 @@ server.registerTool(
     },
   },
   async (args) => {
-    const apiKey = process.env[API_KEY_ENV];
-    if (!apiKey) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: `Missing ${API_KEY_ENV}. Set it in the MCP server's env block (Claude Desktop config or your shell).`,
-          },
-        ],
-      };
-    }
-
     try {
+      const credentials = readCredentials(process.env);
       const result = await fetchTweets(
         {
           username: args.username,
@@ -133,7 +119,7 @@ server.registerTool(
           lang: args.lang,
           minFaves: args.min_faves,
         },
-        apiKey,
+        credentials,
       );
 
       return {
@@ -154,7 +140,7 @@ server.registerTool(
   {
     title: "Fetch Tweet by ID",
     description:
-      "Fetch one or more tweets by their numeric IDs via twitterapi.io. " +
+      "Fetch one or more tweets by their numeric IDs. " +
       "Returns the same trimmed tweet shape as fetch_tweets (text, counts, author, media). " +
       "Does NOT search or filter — use fetch_tweets for user timeline search.",
     inputSchema: {
@@ -181,21 +167,9 @@ server.registerTool(
     },
   },
   async (args) => {
-    const apiKey = process.env[API_KEY_ENV];
-    if (!apiKey) {
-      return {
-        isError: true,
-        content: [
-          {
-            type: "text",
-            text: `Missing ${API_KEY_ENV}. Set it in the MCP server's env block (Claude Desktop config or your shell).`,
-          },
-        ],
-      };
-    }
-
     try {
-      const tweets = await fetchTweetsByIds(args.tweet_ids, apiKey);
+      const credentials = readCredentials(process.env);
+      const tweets = await fetchTweetsByIds(args.tweet_ids, credentials);
       if (tweets.length === 0) {
         return {
           isError: true,
