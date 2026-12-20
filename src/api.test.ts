@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { buildQuery, fetchTweetsByIds, type FetchTweetsInput } from "./api.js";
+import { buildQuery, fetchTweetsByIds, fetchTweets, readCredentials, type FetchTweetsInput } from "./api.js";
 
 const base: FetchTweetsInput = {
   username: "elonmusk",
@@ -154,5 +154,36 @@ describe("fetchTweetsByIds", () => {
     await expect(fetchTweetsByIds(["123"], "key")).rejects.toThrow(
       /twitterapi\.io returned 404 Not Found/,
     );
+  });
+});
+
+describe("X read configuration", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it("uses the selected credential for search and lookup without forwarding redirects", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ tweets: [] }) });
+    vi.stubGlobal("fetch", send);
+    const auth = readCredentials({
+      X_READ_PROVIDER: "blipbird", BLIPBIRD_API_KEY: "reader", TWITTERAPI_IO_API_KEY: "old",
+    });
+    await fetchTweets(base, auth);
+    await fetchTweetsByIds(["111", "222"], auth);
+    expect(send.mock.calls.map(([url]) => url.origin + url.pathname)).toEqual([
+      "https://api.blipbird.com/twitter/tweet/advanced_search",
+      "https://api.blipbird.com/twitter/tweets",
+    ]);
+    expect(send.mock.calls[0][0].searchParams.get("queryType")).toBe("Latest");
+    expect(send.mock.calls[1][0].searchParams.get("tweet_ids")).toBe("111,222");
+    for (const [, init] of send.mock.calls) {
+      expect(init.headers["X-API-Key"]).toBe("reader");
+      expect(init.redirect).toBe("error");
+    }
+  });
+
+  it("does not select a provider by key presence", () => {
+    const env = { TWITTERAPI_IO_API_KEY: "old" };
+    expect(readCredentials({ ...env, BLIPBIRD_API_KEY: "unused" })).toBe("old");
+    expect(() => readCredentials({ ...env, X_READ_PROVIDER: "blipbird" })).toThrow(/BLIPBIRD_API_KEY/);
+    expect(() => readCredentials({ ...env, X_READ_PROVIDER: "typo" })).toThrow(/X_READ_PROVIDER/);
   });
 });

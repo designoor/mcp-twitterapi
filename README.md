@@ -14,7 +14,15 @@ Build with [create-mcp@kusari-plugin](https://github.com/kusarixyz/kusari-plugin
 ## Requirements
 
 - Node.js 22+
-- A twitterapi.io API key ([get one here](https://twitterapi.io/dashboard))
+- A key for the configured X reader
+
+TwitterAPI.io has discontinued service. To use Blipbird with a build containing this change, replace the `env` block in the examples below with:
+
+```json
+"env": { "X_READ_PROVIDER": "blipbird", "BLIPBIRD_API_KEY": "your-key-here" }
+```
+
+Restart the MCP server after editing its configuration. Both tools use the same selected account. Search pages and ID lookups are billed per returned post, including posts dropped by local limits. Without `X_READ_PROVIDER`, only the original TwitterAPI.io endpoint and `TWITTERAPI_IO_API_KEY` are used.
 
 ## Install
 
